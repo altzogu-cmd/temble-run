@@ -108,6 +108,18 @@
   .ov-cell .v{font-size:19px;font-weight:900}
   .ov-cell .v.gold{color:var(--gold)}
   .statusLine{font-size:12px;color:#9ad9bd;text-align:center;margin-top:6px}
+
+  /* GUIDE NPC (Orin) */
+  .guideRow{display:flex;align-items:center;gap:12px;background:rgba(8,20,15,.6);border:1px solid rgba(255,201,60,.35);border-radius:14px;padding:10px 12px;margin:10px 0 4px}
+  .gAvatar{width:64px;height:64px;flex:0 0 auto;border-radius:12px;background:#0a1a14;border:1px solid rgba(44,87,69,.7)}
+  .gText{flex:1;min-width:0}
+  .gName{font-size:11px;letter-spacing:1.5px;color:var(--gold);font-weight:900;margin-bottom:3px}
+  .gLine{font-size:12.5px;color:#d8e8f5;line-height:1.45}
+  #guide{position:fixed;top:84px;left:10px;z-index:11;display:flex;align-items:flex-end;gap:8px;pointer-events:none;max-width:min(300px,62vw);opacity:0;transition:opacity .25s}
+  #guide.show{opacity:1}
+  #guideAvatar{width:56px;height:56px;flex:0 0 auto;border-radius:12px;border:1px solid rgba(255,201,60,.6);box-shadow:0 4px 14px rgba(0,0,0,.5);background:#0a1a14}
+  #guideBubble{position:relative;background:rgba(10,26,20,.92);border:1px solid rgba(44,87,69,.8);border-radius:12px;padding:7px 11px;font-size:12.5px;color:#eafff4;line-height:1.4;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+  #guideBubble:after{content:'';position:absolute;left:-6px;bottom:14px;width:0;height:0;border:6px solid transparent;border-right-color:rgba(10,26,20,.92)}
 </style>
 </head>
 <body>
@@ -141,6 +153,12 @@
   <button id="pauseBtn">⏸️</button>
 </div>
 
+<!-- GUIDE NPC (in-game) -->
+<div id="guide">
+  <canvas id="guideAvatar" width="56" height="56"></canvas>
+  <div id="guideBubble"></div>
+</div>
+
 <!-- MAIN MENU -->
 <div class="overlay open" id="menu">
   <div class="panel">
@@ -152,6 +170,13 @@
       <div class="kr"><span>⚡ Boost</span><span>button / <kbd>Shift</kbd></span></div>
     </div>
     <div class="statusLine" id="menuStatus">Run the ancient path. Watch the shadows…</div>
+    <div class="guideRow">
+      <canvas class="gAvatar" id="menuGuideAvatar" width="64" height="64"></canvas>
+      <div class="gText">
+        <div class="gName">🧭 ORIN · YOUR GUIDE</div>
+        <div class="gLine" id="menuGuideLine">…</div>
+      </div>
+    </div>
     <div class="btnRow">
       <button class="btn gold" id="btnPlay">▶️ RUN</button>
       <button class="btn" id="btnChars">🧙 CHARACTER</button>
@@ -734,8 +759,14 @@ try{
   kaelTex=new THREE.TextureLoader().load('lucid-origin_make_me_an_character_that_is_used_for_a_game_like_temble_run_is_tall_has_old_clo-0-removebg-preview.png', function(){
     /* art finished loading — swap to the back-view sprite */
     if(spriteKind==='kael'){ try{ buildSprite('kael',save.cos.kael||0); }catch(e){} }
+    drawGuides();
   });
   kaelTex.colorSpace=THREE.SRGBColorSpace;
+}catch(e){}
+var npcTex=null;
+try{
+  npcTex=new THREE.TextureLoader().load('npc.png', function(){ drawGuides(); });
+  npcTex.colorSpace=THREE.SRGBColorSpace;
 }catch(e){}
 function buildSprite(kind,tintIdx){
   if(sprite){ playerGroup.remove(sprite); sprite.material.dispose(); sprite=null; }
@@ -1464,6 +1495,110 @@ function refreshSet(){
   el('setStats').textContent='Runs: '+save.runs+' · Coins: '+save.totalCoins+' · Artifacts: '+save.totalArt+' · Distance: '+Math.floor(save.totalDist||0)+'m';
 }
 
+/* ---------- GUIDE NPC ("Orin") ---------- */
+var guideCd=0, guideMsgTimer=null, guideLastHome="", guideLastMile=0, guideHomeMsg=null;
+function drawGuideAvatar(cv){
+  var c=cv.getContext("2d"); if(!c) return;
+  c.clearRect(0,0,cv.width,cv.height);
+  var img=null, crop=null;
+  if(npcTex&&npcTex.image&&npcTex.image.width){ img=npcTex.image; crop={sx:0.19,sy:0.036,sw:0.528,sh:0.926}; }
+  else if(kaelTex&&kaelTex.image&&kaelTex.image.width){ img=kaelTex.image; crop={sx:0.276,sy:0.022,sw:0.458,sh:0.952}; }
+  else { try{ var fb=makeFallbackTexture(Math.max(cv.width,cv.height)); if(fb&&fb.image) img=fb.image; }catch(e){} }
+  if(!img) return;
+  var iw=img.width, ih=img.height, sx=0, sy=0, sw=iw, sh=ih;
+  if(crop){ sx=Math.round(iw*crop.sx); sy=Math.round(ih*crop.sy); sw=Math.round(iw*crop.sw); sh=Math.round(ih*crop.sh); }
+  var sc=Math.min(cv.width/sw, cv.height/sh);
+  var dw=sw*sc, dh=sh*sc, dx=(cv.width-dw)/2, dy=(cv.height-dh)/2;
+  c.drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh);
+}
+function drawGuides(){
+  var a=el("menuGuideAvatar"); if(a) drawGuideAvatar(a);
+  var b=el("guideAvatar"); if(b) drawGuideAvatar(b);
+}
+function guideSay(text,ms){
+  if(guideCd>0) return false;
+  var b=el("guideBubble"), g=el("guide");
+  if(!b||!g) return true;
+  b.textContent=text; g.classList.add("show");
+  guideCd=0.9;
+  clearTimeout(guideMsgTimer);
+  guideMsgTimer=setTimeout(function(){ g.classList.remove("show"); },ms||2200);
+  return true;
+}
+function guideHome(text){ var l=el("menuGuideLine"); if(l) l.textContent=text; }
+function guidePick(pool,avoid){
+  var p=pool.slice();
+  if(avoid) p=p.filter(function(x){ return x!==avoid; });
+  if(!p.length) p=pool.slice();
+  return p[Math.floor(Math.random()*p.length)];
+}
+var G_START=[
+  "Ready? Switch lanes, jump the logs, slide under vines. Let's GO!",
+  "Eyes up — I'll call the dangers. Run, runner, run!",
+  "Here we go! Grab coins, dodge trouble, and don't stop!"
+];
+var G_WARN={
+  log:"Jump! Log ahead!",
+  spike:"Jump the spikes!",
+  vine:"Slide under the vines!",
+  crate:"Slide to smash that crate!",
+  pillar:"Switch lanes — pillar!",
+  boulder:"Boulder! Get out of its lane!",
+  blade:"Duck — slide under the blade!",
+  pend:"Slide under the swinging axe!",
+  fire:"Flames! Switch lanes fast!",
+  fallRock:"Rock falling — watch the shadow!",
+  wallMove:"Moving wall — dodge!",
+  door:"Door closing — SPRINT!"
+};
+var G_TIPS=[
+  "Tip: save your BOOST for the chase — it buys precious distance.",
+  "Tip: slides go under vines AND smash crates.",
+  "Tip: shards refill your stamina — grab the blue ones!",
+  "Tip: keys, fragments and artifacts push the Hollow back.",
+  "Tip: the magnet pulls every coin on screen to you.",
+  "Tip: a glow on the floor means falling rock or a moving wall.",
+  "Tip: narrow bridges mean fewer lanes. Read the ground ahead!",
+  "Tip: jump just before a ramp to launch higher and catch the coin arc."
+];
+var G_JOKES=[
+  "I'd say 'break a leg,' but the Hollow already tried.",
+  "Why did the runner cross the ruins? To get to the other side — FAST.",
+  "I've met boulders with better reflexes than you. Kidding! ...Mostly.",
+  "The Hollow chases you because you're interesting. Try being boring.",
+  "Fun fact: those coins are 90% copper, 10% existential dread.",
+  "You and the Hollow are basically friends now. He just wants a hug. With teeth.",
+  "I'd give you a map, but the path keeps rewriting itself. Rude."
+];
+var G_CHEER=[
+  "Great run! The ruins will remember that one.",
+  "Every run makes you sharper. I can see it!",
+  "You've got the rhythm now — keep going!",
+  "Nice distance! The gates tremble a little more each time.",
+  "Not bad at all! Next time, we go deeper."
+];
+var G_GREET=[
+  "Welcome to the Runefall path! I'm Orin — I'll warn you, cheer you on, and occasionally tell a joke. Ready to run?",
+  "Hey, runner! Orin here. The path is dangerous but the coins are worth it. Ready when you are!",
+  "You came back! Good. The ruins missed you. Shall we run?"
+];
+var G_MILE=[
+  "{m} meters! You're flying!",
+  "{m}m and counting — unstoppable!",
+  "{m}m deep! The ruins barely know what hit 'em!",
+  "Look at you — {m} meters in!"
+];
+function guideAfterRun(newBest){
+  var s=Math.floor(score), c=coinsRun, best=save.best||0;
+  var msg;
+  if(newBest&&s>0){ msg="🎉 "+s+" points — a NEW BEST! Even the path looks impressed."; }
+  else if(best>0&&s>0&&s>=best*0.9){ msg="So close to your best ("+best+")! One more push and it's yours!"; }
+  else if(c>=60){ msg="🪙 "+c+" coins this run! The bank is grinning ear to ear."; }
+  else if(s<=0||distRun<50){ msg="Don't worry about that one — even the best runners stumble. Go again?"; }
+  else { var r=Math.random(); msg = r<0.33 ? guidePick(G_TIPS,guideLastHome) : (r<0.6 ? guidePick(G_JOKES,guideLastHome) : guidePick(G_CHEER,guideLastHome)); }
+  guideLastHome=msg; guideHomeMsg=msg;
+}
+
 /* ---------- GAME FLOW ---------- */
 function startRun(){
   score=0;coinsRun=0;distRun=0;dist=0;baseSpeed=11*(1+0.04*(save.upg.speed||0));
@@ -1492,11 +1627,12 @@ function startRun(){
   gameState='play';
   updateLoops('play',false);
   updateHUD();
+  guideSay(guidePick(G_START),3000);
   if(actx&&actx.state==='suspended') actx.resume();
 }
-function pauseGame(){ if(gameState!=='play')return; gameState='pause'; el('pauseCoins').textContent=coinsRun; show('pause'); sfx('ui'); updateLoops('pause',chaseActive); }
+function pauseGame(){ if(gameState!=='play')return; gameState='pause'; el('pauseCoins').textContent=coinsRun; show('pause'); sfx('ui'); var g=el('guide'); if(g) g.classList.remove('show'); updateLoops('pause',chaseActive); }
 function resumeGame(){ if(gameState!=='pause')return; gameState='play'; hide('pause'); sfx('ui'); updateLoops('play',chaseActive); }
-function goMenu(){ gameState='menu'; hide('pause');hide('over');hide('chars');hide('upg');hide('abil');hide('mis');hide('col');hide('set'); el('hud').style.display='none'; refreshCoinDisplays(); show('menu'); updateLoops('menu',false); }
+function goMenu(){ gameState='menu'; hide('pause');hide('over');hide('chars');hide('upg');hide('abil');hide('mis');hide('col');hide('set'); el('hud').style.display='none'; var g=el('guide'); if(g) g.classList.remove('show'); refreshCoinDisplays(); show('menu'); guideHome(guideHomeMsg||guidePick(G_GREET)); updateLoops('menu',false); }
 
 function stumble(){
   sfx('stumble'); shakeAmp=0.4; puff(playerGroup.position.x,0.4,0,6,0,2,0,1.2);
@@ -1536,7 +1672,7 @@ function crash(obsType){
     shields--; invincible=2.4;
     tone(220,0.4,'sawtooth',0.08,60); noise(0.35,0.12,800);
     beastDist=Math.max(0,beastDist-22);
-    toast('🛡️ SHIELD SAVED YOU!'); updateHUD(); return;
+    toast('🛡️ SHIELD SAVED YOU!'); guideSay('Phew — your shield ate that one! Stay sharp!',2200); updateHUD(); return;
   }
   gameState='caught'; caughtT=0; slowMo=0.45;
   sfx('grab'); shakeAmp=0.6; el('flash').style.opacity=0.7;
@@ -1546,7 +1682,8 @@ function crash(obsType){
 function finishRun(titleEmoji,title){
   save.runs++; save.totalBank+=coinsRun;
   save.coins+=coinsRun;
-  if(score>save.best){ save.best=Math.floor(score); el('ovNewBest').textContent='🎉 NEW BEST SCORE!'; }
+  var newBest=score>save.best;
+  if(newBest){ save.best=Math.floor(score); el('ovNewBest').textContent='🎉 NEW BEST SCORE!'; }
   else el('ovNewBest').textContent='';
   save.totalDist=(save.totalDist||0)+distRun;
   saveSave();
@@ -1561,6 +1698,7 @@ function finishRun(titleEmoji,title){
   refreshCoinDisplays();
   show('over');
   updateLoops('over',true);
+  guideAfterRun(newBest);
   gameState='over';
 }
 
@@ -1667,6 +1805,7 @@ function animate(){
   if(slowT>0&&gameState==='play') ts*=0.55;
   dt*=ts;
   worldT+=dt;
+  if(guideCd>0) guideCd-=dt;
 
   if(gameState==='play'||gameState==='cinematic'||gameState==='caught'){
     if(gameState==='play'||gameState==='cinematic'){
@@ -1857,6 +1996,27 @@ function animate(){
           else { sfx('repel'); beastDist=Math.min(100,beastDist+30); toast('🚫 HOLLOW REPELLED!'); }
           updateHUD();
         }
+      }
+    }
+
+    /* guide lookahead warnings + milestone cheers */
+    if(gameState==='play'){
+      var wBest=null, wBestZ=1e9;
+      for(var gs=0;gs<segs.length;gs++){
+        var gc=segs[gs].userData.chunk;
+        for(var go=0;go<gc.obs.length;go++){
+          var ob2=gc.obs[go];
+          if(ob2.type==='grapple'||ob2.type==='ramp') continue;
+          if(ob2.warned) continue;
+          if(ob2.type!=='door'&&ob2.lane!==laneIdx) continue;
+          var wz=ob2.mesh.position.z+segs[gs].position.z;
+          if(wz>0&&wz<15&&wz<wBestZ){ wBestZ=wz; wBest=ob2; }
+        }
+      }
+      if(wBest&&G_WARN[wBest.type]&&guideSay(G_WARN[wBest.type],1500)) wBest.warned=true;
+      if(Math.floor(distRun)>=guideLastMile+400){
+        guideLastMile=Math.floor(distRun)-Math.floor(distRun)%400;
+        guideSay(G_MILE[Math.floor(Math.random()*G_MILE.length)].replace('{m}',Math.floor(distRun)),2000);
       }
     }
 
@@ -2072,6 +2232,7 @@ function animate(){
       gameState='play';
       updateLoops('play',true);
       toast('👁️ THE HOLLOW HUNTS YOU');
+      guideSay("RUN! That's the Hollow — don't let it touch you!",2800);
       el('chaseMeter').style.display='block';
       sfx('howl');
     }
@@ -2229,6 +2390,7 @@ window.G={
 };
 
 refreshCoinDisplays(); refreshSet(); buildChars(); buildUpg(); buildMis(); buildAbil(); buildCol();
+drawGuides(); guideHome(guideHomeMsg||guidePick(G_GREET));
 animate();
 }
 (function boot(){ if(typeof THREE==='undefined'){ setTimeout(boot,100); return; } try{ startGame(); }catch(e){ window.__errs.push('BOOT: '+(e&&e.stack?e.stack:e)); } })();
